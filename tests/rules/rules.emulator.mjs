@@ -77,6 +77,22 @@ for (const base of ['', 'leagues/ABC/']) {
   await t(P+'old pin no longer works', false, () => merge('yan','alice',H1));
   await t(P+'new pin works', true, () => merge('yan','alice',H2));
   await t(P+'old player sets pin (pre-merge doc path)', true, () => setPin('old','old',H1));
+  // admin PIN reset: admin writes pins/{player} + hasPin:true in one batch
+  const H3='c'.repeat(64);
+  const adminReset = (uid, owner, hash, extra={}) => { const f=as(uid); const b=f.batch(); b.set(f.doc(base+'pins/'+owner), {hash}); b.update(f.doc(base+'players/'+owner), Object.assign({hasPin:true}, extra)); return b.commit(); };
+  await t(P+'non-admin resets pin', false, () => adminReset('bob','alice',H3));
+  await t(P+'admin resets pin, bad hash', false, () => adminReset('admin','alice','1234'));
+  await t(P+'admin reset also renames', false, () => adminReset('admin','alice',H3,{name:'Hacked'}));
+  await t(P+'admin reset also links self', false, () => adminReset('admin','alice',H3,{linkedUids: firebase.firestore.FieldValue.arrayUnion('admin')}));
+  await t(P+'admin sets hasPin false', false, () => as('admin').doc(base+'players/alice').update({hasPin:false}));
+  await t(P+'admin pin for missing player', false, () => as('admin').doc(base+'pins/nobody').set({hash:H3}));
+  await t(P+'admin still cannot read pin', false, () => as('admin').doc(base+'pins/alice').get());
+  await t(P+'admin resets pin', true, () => adminReset('admin','alice',H3));
+  await t(P+'pin from before reset fails', false, () => merge('xia','alice',H2));
+  await t(P+'reset pin works', true, () => merge('xia','alice',H3));
+  await t(P+'player then picks own pin', true, () => setPin('xia','alice',H1));
+  await t(P+'admin resets never-set pin', true, () => adminReset('admin','frank',H3));
+  await t(P+'locked-out frank merges', true, () => merge('fred','frank',H3));
   await t(P+'linked device drops other', false, () => as('zed').doc(base+'players/alice').update({linkedUids:['zed']}));
   // scores
   const sc = (uid, owner, o={}) => as(uid).doc(base+'scores/'+(o.date||today)+'~'+owner).set(Object.assign({uid:owner, date:today, q1:2.5, q2:10, q3:1.2, avg:Math.round(Math.cbrt(2.5*10*1.2)*100)/100, submittedAt:ST()}, o));
