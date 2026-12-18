@@ -15,10 +15,15 @@ let inputMode = 'paste';
 let parsedScores = null;
 let scoresUnsub = null;
 let playersUnsub = null;
+let namesUnsub = null;
+let nameIndex = null;
+const playerDocHasName = {};      // nameKey -> player uid, live-synced from names/
+const nameBackfillTried = new Set();
 
 let activeLeagueId = null;
 let playersRef = null;
 let scoresRef = null;
+let namesRef = null;
 
 /* ---------------- Date helpers ---------------- */
 
@@ -51,6 +56,7 @@ function formatWeekLabel(mon, sun) {
   return mon.getDate() + ' ' + mn[mon.getMonth()] + ' \u2013 ' + sun.getDate() + ' ' + mn[sun.getMonth()];
 }
 // avg3 (geometric mean of the three multipliers, each capped at 1000x) lives in parse.js.
+// firestore.rules checks the stored avg with the same cap.
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 function showToast(msg) {
   const t = $('toast');
@@ -95,15 +101,22 @@ $('name-save').addEventListener('click', async () => {
         render();
         return;
       }
-      // Declined — fall through and register a separate identity under
-      // this device's own uid, same as any other new name.
+      // Declined: names are unique per league, so pick another one.
+      showToast('That name is taken, pick another');
+      $('name-save').disabled = false;
+      return;
     }
 
-    await playersRef.doc(myId).set({
+    // Player doc and its names/ index entry go in one batch: the rules
+    // only accept a name whose index entry points at this player.
+    const batch = db.batch();
+    batch.set(playersRef.doc(myId), {
       name,
       joinedAt: firebase.firestore.FieldValue.serverTimestamp(),
       linkedUids: [myId]
     });
+    batch.set(namesRef.doc(nameKey(name)), { uid: myId });
+    await batch.commit();
     myName = name;
     playerNames[myId] = name;
     showToast('Welcome, ' + name);
@@ -145,8 +158,17 @@ $('rename-league-btn').addEventListener('click', () => {
 $('whoami-btn').addEventListener('click', () => {
   const next = prompt('Change your display name:', myName || '');
   if (next && next.trim() && next.trim() !== myName) {
-    const name = next.trim().slice(0, 30);
-    playersRef.doc(myId).set({ name, joinedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
+    const name = next.trim().slice(0, 30).trim();
+    const takenBy = Object.keys(playerNames).find(
+      uid => uid !== myId && playerNames[uid].trim().toLowerCase() === name.toLowerCase()
+    );
+    if (takenBy) { showToast('That name is taken'); return; }
+    const batch = db.batch();
+    batch.set(playersRef.doc(myId), { name, joinedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    batch.set(namesRef.doc(nameKey(name)), { uid: myId });
+    // Free the old name, unless it differs only in case (same index entry).
+    if (myName && nameKey(myName) !== nameKey(name)) batch.delete(namesRef.doc(nameKey(myName)));
+    batch.commit()
       .then(() => { myName = name; playerNames[myId] = name; $('whoami-btn').textContent = name; render(); })
       .catch(() => showToast('Could not update name'));
   }
@@ -438,12 +460,30 @@ window._deleteScore = async function (btn, docId) {
 
 /* ---------------- Data subscriptions ---------------- */
 
+// Players who registered before the names/ index existed have no entry
+// yet. Any client may add one that matches a player's current name (the
+// rules check that), which locks that name to them. Each key is tried
+// once per page load; failures (e.g. a pre-existing duplicate name that
+// someone else already holds) are ignored.
+function backfillNameIndex() {
+  if (!nameIndex) return;
+  Object.keys(playerNames).forEach(uid => {
+    const name = playerNames[uid];
+    if (!playerDocHasName[uid]) return;
+    const key = nameKey(name);
+    if (key in nameIndex || nameBackfillTried.has(key)) return;
+    nameBackfillTried.add(key);
+    namesRef.doc(key).set({ uid }).catch(() => {});
+  });
+}
+
 function subscribeToLeague() {
   playersUnsub = playersRef.onSnapshot(snap => {
     snap.docChanges().forEach(change => {
       if (change.type === 'removed') return;
       const data = change.doc.data();
       playerNames[change.doc.id] = data.name || 'Player';
+      playerDocHasName[change.doc.id] = !!data.name;
       if (change.doc.id === myId) {
         myName = data.name;
         // Older player docs (created before merging existed) have no
@@ -454,8 +494,15 @@ function subscribeToLeague() {
         }
       }
     });
+    backfillNameIndex();
     render();
   }, e => console.error('players subscribe error', e));
+
+  namesUnsub = namesRef.onSnapshot(snap => {
+    nameIndex = {};
+    snap.docs.forEach(d => { nameIndex[d.id] = d.data().uid; });
+    backfillNameIndex();
+  }, e => console.error('names subscribe error', e));
 
   scoresUnsub = scoresRef.onSnapshot(snap => {
     allScores = snap.docs.map(d => {
@@ -524,6 +571,7 @@ if (switcherEl) {
     const cols = collectionsFor(active);
     playersRef = cols.players;
     scoresRef = cols.scores;
+    namesRef = cols.names;
     isAdmin = (await adminsFor(active)).includes(myAuthUid);
     $('rename-league-btn').hidden = !isAdmin;
 
