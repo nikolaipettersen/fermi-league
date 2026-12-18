@@ -8,13 +8,15 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎯</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#e9e6de" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191817" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <div id="checking-access" class="loading-screen">
-  <div class="loading-mark">&#402;</div>
+  <div class="loading-mark" aria-hidden="true">&#402;</div>
   <p>Checking your access&hellip;</p>
 </div>
 
@@ -22,7 +24,7 @@
 
   <header class="site-header">
     <div class="wordmark">
-      <span class="wordmark-glyph">&#402;</span>
+      <span class="wordmark-glyph" aria-hidden="true">&#402;</span>
       <div>
         <h1 id="league-title">Fermi League</h1>
         <p class="tagline">Daily estimation, ranked</p>
@@ -38,7 +40,7 @@
 
   <main class="container">
 
-    <section id="name-reg" class="panel name-reg" hidden>
+    <section id="name-reg" class="panel panel-hero name-reg" hidden>
       <h2>What should we call you?</h2>
       <p class="panel-sub">This is how you'll appear on the board. To change it later, tap your name at the top right.</p>
       <p class="panel-next">Next: play today's Fermi at <a href="https://fermi.gg" target="_blank" rel="noopener">fermi.gg</a>, tap <em>Copy Text</em> on the results screen, and paste it here.</p>
@@ -46,7 +48,7 @@
       <button id="name-save" class="btn btn-primary" disabled>Join the league</button>
     </section>
 
-    <section id="score-entry" class="panel score-entry" hidden>
+    <section id="score-entry" class="panel panel-hero score-entry" hidden>
       <h2>Log today's result</h2>
       <p class="panel-sub">Play at <a href="https://fermi.gg" target="_blank" rel="noopener">fermi.gg</a>, tap <em>Copy Text</em> on the results screen, and paste it below. Or enter the three multipliers by hand.</p>
 
@@ -69,12 +71,12 @@
       </div>
     </section>
 
-    <section id="already-submitted" class="panel already-submitted" hidden>
-      <div class="check-line">&#10003; Logged for today</div>
+    <section id="already-submitted" class="panel panel-score already-submitted" hidden>
+      <div class="check-line">Logged for today &#10003;</div>
       <div class="recap" id="recap"></div>
     </section>
 
-    <nav class="tabs">
+    <nav class="tabs" aria-label="Leaderboard period">
       <button class="tab active" data-tab="daily">Today</button>
       <button class="tab" data-tab="weekly">This week</button>
       <button class="tab" data-tab="alltime">All time</button>
