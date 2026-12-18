@@ -574,6 +574,29 @@ em { font-style: normal; font-weight: 700; }
 }
 .lb-delete:hover { color: var(--bad); border-color: var(--bad); }
 
+/* ---------- Streaks and share ---------- */
+.streak { font-size: 13px; font-weight: 800; letter-spacing: 0; margin-left: 2px; vertical-align: 1px; }
+.recap-streak {
+  align-self: flex-start; margin-top: 8px;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+  background: #1a1f2b; color: var(--yellow); padding: 6px 12px; border-radius: 999px;
+}
+.entry-streak {
+  display: inline-block; margin: 2px 0 10px;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  background: rgba(0, 0, 0, 0.18); padding: 6px 12px; border-radius: 999px;
+}
+.share-row { display: flex; justify-content: center; margin-top: 14px; }
+.share-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--cta-bg); color: var(--cta-ink);
+  border: none; border-radius: 999px; padding: 13px 22px;
+  font-family: var(--sans); font-weight: 800; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+  cursor: pointer; box-shadow: var(--shadow-pill); -webkit-tap-highlight-color: transparent;
+}
+.share-btn::before { content: '\29C9'; font-size: 15px; letter-spacing: 0; }
+.share-btn:active { transform: translateY(1px) scale(0.99); }
+
 .empty-state {
   text-align: center;
   padding: 40px 20px;

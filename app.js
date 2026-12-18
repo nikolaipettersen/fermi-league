@@ -362,6 +362,13 @@ function dailyRank(scores) {
 }
 function mySub(date) { return allScores.find(s => s.date === date && s.uid === myId); }
 
+/* ---------------- Streaks (logic in streaks.js) ---------------- */
+
+let playerDates = {};  // uid -> Set of dates with a score, rebuilt on each scores snapshot
+function liveStreak(uid) { return currentStreak(playerDates[uid], todayStr()); }
+function myStreak() { return liveStreak(myId); }
+function streakBadge(n) { return n >= 2 ? ' <span class="streak" title="' + n + ' days in a row">\u{1F525}' + n + '</span>' : ''; }
+
 /* ---------------- Render ---------------- */
 
 function render() {
@@ -385,9 +392,16 @@ function render() {
         const a = (typeof sub.avg === 'number') ? sub.avg : avg3(sub.q1, sub.q2, sub.q3);
         $('recap').innerHTML = '<div class="recap-avg">' + a.toFixed(2) + '\u00d7</div>' +
           '<div class="recap-qs"><span><b>Q1</b> ' + sub.q1 + '\u00d7</span><span><b>Q2</b> ' + sub.q2 + '\u00d7</span><span><b>Q3</b> ' + sub.q3 + '\u00d7</span></div>';
+        const s = myStreak();
+        $('recap-streak').hidden = s < 2;
+        $('recap-streak').textContent = '\u{1F525} ' + s + '-day streak';
       } else {
         $('score-entry').hidden = false;
         $('already-submitted').hidden = true;
+        // Alive through yesterday: nudge them to keep it going.
+        const s = myStreak();
+        $('entry-streak').hidden = s < 2;
+        $('entry-streak').textContent = '\u{1F525} Keep your ' + s + '-day streak';
       }
     }
     if (currentTab === 'daily') renderDaily();
@@ -419,10 +433,49 @@ function renderDaily() {
     return;
   }
   const rows = ranked.map(r => {
-    try { return rowHTML(r, r.points, 'pts', '<span class="avg">' + r.avg.toFixed(2) + '\u00d7</span> <span class="qs">' + r.q1 + '\u00d7 \u00b7 ' + r.q2 + '\u00d7 \u00b7 ' + r.q3 + '\u00d7</span>', isAdmin); }
+    // Streak as of the day being viewed, so past days show what it was then.
+    const streak = streakEndingOn(playerDates[r.uid], viewDate);
+    try { return rowHTML(r, r.points, 'pts', '<span class="avg">' + r.avg.toFixed(2) + '\u00d7</span> <span class="qs">' + r.q1 + '\u00d7 \u00b7 ' + r.q2 + '\u00d7 \u00b7 ' + r.q3 + '\u00d7</span>', isAdmin, streak); }
     catch (e) { console.error('row error', e, r); return ''; }
   }).join('');
-  $('leaderboard-content').innerHTML = '<div class="leaderboard">' + rows + '</div>';
+  const label = viewDate === todayStr() ? 'Copy today\'s standings' : 'Copy standings';
+  $('leaderboard-content').innerHTML = '<div class="leaderboard">' + rows + '</div>' +
+    '<div class="share-row"><button id="copy-standings" class="share-btn">' + label + '</button></div>';
+  $('copy-standings').addEventListener('click', () => copyStandings(ranked));
+}
+
+function boardLink() {
+  // The league's front page (index.html), which asks newcomers for the code.
+  return location.origin + location.pathname.replace(/[^/]*$/, '');
+}
+
+function copyStandings(ranked) {
+  const text = standingsText({
+    title: $('league-title').textContent,
+    dateLabel: formatDate(viewDate),
+    ranked,
+    nameOf: getName,
+    streakOf: uid => streakEndingOn(playerDates[uid], viewDate),
+    url: boardLink()
+  });
+  const done = () => showToast('Copied, paste it in the group chat');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text) ? done() : showToast('Could not copy'));
+  } else if (fallbackCopy(text)) done();
+  else showToast('Could not copy');
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
 }
 
 function renderWeekly() {
@@ -448,7 +501,7 @@ function renderWeekly() {
   $('leaderboard-content').innerHTML =
     '<div class="stats-row"><div class="stat-card"><div class="stat-value">' + Object.keys(byDate).length + '</div><div class="stat-label">days played</div></div>' +
     '<div class="stat-card"><div class="stat-value">' + entries.length + '</div><div class="stat-label">players</div></div></div>' +
-    '<div class="leaderboard">' + entries.map(e => rowHTML({ uid: e.uid, rank: e.rank }, e.totalPoints, 'pts', e.daysPlayed + ' day' + (e.daysPlayed !== 1 ? 's' : ''))).join('') + '</div>';
+    '<div class="leaderboard">' + entries.map(e => rowHTML({ uid: e.uid, rank: e.rank }, e.totalPoints, 'pts', e.daysPlayed + ' day' + (e.daysPlayed !== 1 ? 's' : ''), false, liveStreak(e.uid))).join('') + '</div>';
 }
 
 function renderAllTime() {
@@ -473,17 +526,17 @@ function renderAllTime() {
   $('leaderboard-content').innerHTML =
     '<div class="stats-row"><div class="stat-card"><div class="stat-value">' + Object.keys(byDate).length + '</div><div class="stat-label">total days</div></div>' +
     '<div class="stat-card"><div class="stat-value">' + entries.length + '</div><div class="stat-label">players</div></div></div>' +
-    '<div class="leaderboard">' + entries.map(e => rowHTML({ uid: e.uid, rank: e.rank }, e.totalPoints, 'pts', e.wins + ' win' + (e.wins !== 1 ? 's' : '') + ' / ' + e.daysPlayed + 'd')).join('') + '</div>';
+    '<div class="leaderboard">' + entries.map(e => rowHTML({ uid: e.uid, rank: e.rank }, e.totalPoints, 'pts', e.wins + ' win' + (e.wins !== 1 ? 's' : '') + ' / ' + e.daysPlayed + 'd', false, liveStreak(e.uid))).join('') + '</div>';
 }
 
-function rowHTML(entry, mainVal, mainLbl, detail, showDelete) {
+function rowHTML(entry, mainVal, mainLbl, detail, showDelete, streak) {
   const isMe = entry.uid === myId;
   const name = getName(entry.uid);
   const rc = entry.rank <= 3 ? 'r' + entry.rank : '';
   const delBtn = (showDelete && entry.docId) ? '<button class="lb-delete" data-doc="' + escapeHtml(entry.docId) + '" onclick="window._deleteScore(this,this.dataset.doc)">\u2715</button>' : '';
   return '<div class="lb-row' + (isMe ? ' is-me' : '') + '">' +
     '<div class="lb-rank ' + rc + '">' + entry.rank + '</div>' +
-    '<div class="lb-info"><div class="lb-name">' + escapeHtml(name) + (isMe ? ' <span class="you-tag">you</span>' : '') + '</div>' +
+    '<div class="lb-info"><div class="lb-name">' + escapeHtml(name) + streakBadge(streak || 0) + (isMe ? ' <span class="you-tag">you</span>' : '') + '</div>' +
     '<div class="lb-detail">' + detail + '</div></div>' +
     '<div class="lb-score"><div class="lb-points">' + mainVal + '</div><div class="lb-points-label">' + mainLbl + '</div></div>' + delBtn + '</div>';
 }
@@ -572,6 +625,7 @@ function subscribeToLeague() {
       if (typeof avg !== 'number') avg = avg3(data.q1, data.q2, data.q3);
       return { ...data, avg, docId: d.id };
     });
+    playerDates = datesByPlayer(allScores);
     $('connection-status').textContent = 'Fermi League \u2014 ' + Object.keys(playerNames).length + ' player' + (Object.keys(playerNames).length !== 1 ? 's' : '');
     updateDateDisplay();
     updateWeekDisplay();
