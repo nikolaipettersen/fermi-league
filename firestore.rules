@@ -24,6 +24,11 @@ rules_version = '2';
 //   owned solely by its own doc id until its owner's browser backfills the
 //   field (done automatically, the first time that owner's client loads
 //   its own doc post-upgrade).
+// - A merge also needs the player's PIN. pins/{playerId} holds a hash of
+//   it (unreadable to every client), and the merging device must write
+//   the same hash to its own claims/{authUid} doc in the same batch. A
+//   player with no PIN can't be merged into at all, so "self-service" now
+//   means "if you know the PIN".
 // - Only uids listed in a league's adminUids can delete score entries in
 //   that league, or rename that league (leagues/{id}.name, or meta/league's
 //   name for the legacy league) — renaming was already covered by the
@@ -64,44 +69,88 @@ service cloud.firestore {
     }
     function playerFieldsOk() {
       return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'joinedAt', 'linkedUids']) &&
+          .hasOnly(['name', 'joinedAt', 'linkedUids', 'hasPin']) &&
         'name' in request.resource.data &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['joinedAt']) ||
           request.resource.data.joinedAt == request.time);
     }
 
     // Shared by every players/{uid} match block below (legacy and
-    // per-league alike).
-    function canCreatePlayerDoc(uid, namesPrefix) {
+    // per-league alike). base is the league's documents path prefix as a
+    // string: the database root for the legacy league, or
+    // .../leagues/{id}. Its names/, pins/ and claims/ live under it.
+    function canCreatePlayerDoc(uid, base) {
       return isSignedIn() && request.auth.uid == uid &&
         request.resource.data.keys().hasOnly(['name', 'joinedAt', 'linkedUids']) &&
         request.resource.data.linkedUids == [uid] &&
         isValidName(request.resource.data.name) &&
-        nameHeldBy(namesPrefix, request.resource.data.name, uid) &&
+        nameHeldBy(base + '/names', request.resource.data.name, uid) &&
         (!('joinedAt' in request.resource.data) || request.resource.data.joinedAt == request.time);
     }
-    function canUpdatePlayerDoc(uid, namesPrefix) {
-      return isSignedIn() && playerFieldsOk() &&
+    // hasPin is only a hint for the client (so it knows whether to ask for
+    // a PIN). It must match whether a PIN doc exists once this write lands.
+    function hasPinOk(uid, base) {
+      return !('hasPin' in request.resource.data) ||
+        request.resource.data.hasPin == existsAfter(path(base + '/pins/' + uid));
+    }
+    // A merge proves the PIN: the device's own claim doc, written in the
+    // same batch, names this player and carries the same hash.
+    function pinProven(uid, base) {
+      return exists(path(base + '/pins/' + uid)) &&
+        getAfter(path(base + '/claims/' + request.auth.uid)).data.player == uid &&
+        getAfter(path(base + '/claims/' + request.auth.uid)).data.hash ==
+          get(path(base + '/pins/' + uid)).data.hash;
+    }
+    function canUpdatePlayerDoc(uid, base) {
+      return isSignedIn() && playerFieldsOk() && hasPinOk(uid, base) &&
         // A changed name must be valid and held by this player in the index.
         (request.resource.data.name == resource.data.name ||
           (isValidName(request.resource.data.name) &&
-           nameHeldBy(namesPrefix, request.resource.data.name, uid))) &&
+           nameHeldBy(base + '/names', request.resource.data.name, uid))) &&
         (
           // Pre-merge doc (no linkedUids field yet): only its own owner,
           // and if it adds linkedUids, only as [itself] (the backfill).
           (request.auth.uid == uid && !('linkedUids' in resource.data) &&
             (!('linkedUids' in request.resource.data) || request.resource.data.linkedUids == [uid])) ||
-          // Already-linked device: a normal rename, or a second merged
-          // device. May add its own uid but never drop anyone else's.
+          // Already-linked device: a rename or PIN change. May add its own
+          // uid but never drop anyone else's.
           (('linkedUids' in resource.data) && request.auth.uid in resource.data.linkedUids &&
             request.resource.data.linkedUids.hasAll(resource.data.linkedUids)) ||
-          // A new merge: add exactly your own uid, nothing else may change.
+          // A new merge: add exactly your own uid, nothing else may
+          // change, and the player's PIN must be proven.
           (('linkedUids' in resource.data) &&
             request.resource.data.name == resource.data.name &&
+            request.resource.data.get('hasPin', false) == resource.data.get('hasPin', false) &&
             request.resource.data.linkedUids.size() == resource.data.linkedUids.size() + 1 &&
             request.resource.data.linkedUids.hasAll(resource.data.linkedUids) &&
-            request.auth.uid in request.resource.data.linkedUids)
+            request.auth.uid in request.resource.data.linkedUids &&
+            pinProven(uid, base))
         );
+    }
+    // Is the signed-in device one of this player's devices?
+    function isPlayerDevice(playerPath, uid) {
+      return isSignedIn() && exists(playerPath) && (
+        ('linkedUids' in get(playerPath).data)
+          ? request.auth.uid in get(playerPath).data.linkedUids
+          : request.auth.uid == uid
+      );
+    }
+    // pins/{playerId} = {hash}: a SHA-256 hex digest computed in the
+    // browser from the player id and PIN. Never readable by clients; only
+    // the player's own devices may set or change it.
+    function canWritePinDoc(playerPath, uid) {
+      return isPlayerDevice(playerPath, uid) &&
+        request.resource.data.keys().hasOnly(['hash']) &&
+        request.resource.data.hash is string &&
+        request.resource.data.hash.matches('^[0-9a-f]{64}$');
+    }
+    // claims/{authUid} = {player, hash}: a device's PIN attempt. Only that
+    // device can read or write it.
+    function canWriteClaimDoc(authUid) {
+      return isSignedIn() && request.auth.uid == authUid &&
+        request.resource.data.keys().hasOnly(['player', 'hash']) &&
+        request.resource.data.player is string &&
+        request.resource.data.hash is string;
     }
     // Shared by every names/{key} match block below. Anyone signed in may
     // write an index entry, but only one that matches the named player's
@@ -196,8 +245,16 @@ service cloud.firestore {
     }
     match /players/{uid} {
       allow read: if isSignedIn();
-      allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents/names');
-      allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents/names');
+      allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents');
+      allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents');
+    }
+    match /pins/{uid} {
+      allow read, delete: if false;
+      allow create, update: if canWritePinDoc(/databases/$(database)/documents/players/$(uid), uid);
+    }
+    match /claims/{authUid} {
+      allow read, delete: if isSignedIn() && request.auth.uid == authUid;
+      allow create, update: if canWriteClaimDoc(authUid);
     }
     match /names/{key} {
       allow read: if isSignedIn();
@@ -233,8 +290,16 @@ service cloud.firestore {
 
       match /players/{uid} {
         allow read: if isSignedIn();
-        allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId + '/names');
-        allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId + '/names');
+        allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId);
+        allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId);
+      }
+      match /pins/{uid} {
+        allow read, delete: if false;
+        allow create, update: if canWritePinDoc(/databases/$(database)/documents/leagues/$(leagueId)/players/$(uid), uid);
+      }
+      match /claims/{authUid} {
+        allow read, delete: if isSignedIn() && request.auth.uid == authUid;
+        allow create, update: if canWriteClaimDoc(authUid);
       }
       match /names/{key} {
         allow read: if isSignedIn();

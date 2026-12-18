@@ -24,6 +24,9 @@ let activeLeagueId = null;
 let playersRef = null;
 let scoresRef = null;
 let namesRef = null;
+let pinsRef = null;
+let claimsRef = null;
+const playerHasPin = {};          // player uid -> true once they've set a PIN
 
 /* ---------------- Date helpers ---------------- */
 
@@ -89,14 +92,37 @@ $('name-save').addEventListener('click', async () => {
 
   try {
     if (existingUid) {
-      const merge = confirm(
+      // Taking over an existing name needs that player's PIN, checked by
+      // the rules. Without a PIN set, the name can't be claimed at all.
+      if (!playerHasPin[existingUid]) {
+        alert(
+          '"' + name + '" is already in this league.\n\n' +
+          'If that\'s you, open the board on the device you joined with, tap \u{1F512} Set PIN at the top, ' +
+          'then come back here and type your name again. Otherwise, pick another name.'
+        );
+        $('name-save').disabled = false;
+        return;
+      }
+      const pin = prompt(
         '"' + name + '" is already in this league.\n\n' +
-        'Continue as them and pick up their score history on this device?'
+        'If that\'s you, enter your PIN to continue with your score history on this device:'
       );
-      if (merge) {
-        await playersRef.doc(existingUid).update({
+      if (pin !== null) {
+        const hash = await hashPin(existingUid, pin.trim());
+        const batch = db.batch();
+        batch.set(claimsRef.doc(myAuthUid), { player: existingUid, hash });
+        batch.update(playersRef.doc(existingUid), {
           linkedUids: firebase.firestore.FieldValue.arrayUnion(myAuthUid)
         });
+        try {
+          await batch.commit();
+        } catch (e) {
+          console.error(e);
+          showToast('Wrong PIN');
+          $('name-save').disabled = false;
+          return;
+        }
+        claimsRef.doc(myAuthUid).delete().catch(() => {});
         myId = existingUid;
         setStoredPlayerId(activeLeagueId, existingUid);
         myName = name;
@@ -177,6 +203,31 @@ $('whoami-btn').addEventListener('click', () => {
     batch.commit()
       .then(() => { myName = name; playerNames[myId] = name; $('whoami-btn').textContent = name; render(); })
       .catch(() => showToast('Could not update name'));
+  }
+});
+
+$('pin-btn').addEventListener('click', async () => {
+  const had = !!playerHasPin[myId];
+  const pin = prompt(
+    (had ? 'Choose a new PIN' : 'Choose a PIN') + ' (4 to 8 digits).\n\n' +
+    'You\'ll need it to use your name on another phone or browser. Nobody else can see it.'
+  );
+  if (pin === null) return;
+  if (!isValidPin(pin.trim())) { showToast('A PIN is 4 to 8 digits'); return; }
+  const again = prompt('Type the PIN again to confirm:');
+  if (again === null) return;
+  if (again.trim() !== pin.trim()) { showToast('The PINs didn\'t match'); return; }
+  try {
+    const batch = db.batch();
+    batch.set(pinsRef.doc(myId), { hash: await hashPin(myId, pin.trim()) });
+    batch.set(playersRef.doc(myId), { hasPin: true }, { merge: true });
+    await batch.commit();
+    playerHasPin[myId] = true;
+    render();
+    showToast(had ? 'PIN changed' : 'PIN set');
+  } catch (e) {
+    console.error(e);
+    showToast('Could not save your PIN');
   }
 });
 
@@ -320,9 +371,13 @@ function render() {
       $('score-entry').hidden = true;
       $('already-submitted').hidden = true;
       $('whoami-btn').textContent = '';
+      $('pin-btn').hidden = true;
     } else {
       $('name-reg').hidden = true;
       $('whoami-btn').textContent = myName;
+      $('pin-btn').hidden = false;
+      $('pin-btn').textContent = playerHasPin[myId] ? '\u{1F512}' : '\u{1F512} Set PIN';
+      $('pin-btn').title = playerHasPin[myId] ? 'Change your PIN' : 'Set a PIN so nobody else can use your name';
       const sub = mySub(todayStr());
       if (sub) {
         $('score-entry').hidden = true;
@@ -490,6 +545,7 @@ function subscribeToLeague() {
       const data = change.doc.data();
       playerNames[change.doc.id] = data.name || 'Player';
       playerDocHasName[change.doc.id] = !!data.name;
+      playerHasPin[change.doc.id] = data.hasPin === true;
       if (change.doc.id === myId) {
         myName = data.name;
         // Older player docs (created before merging existed) have no
@@ -578,6 +634,8 @@ if (switcherEl) {
     playersRef = cols.players;
     scoresRef = cols.scores;
     namesRef = cols.names;
+    pinsRef = cols.pins;
+    claimsRef = cols.claims;
     isAdmin = (await adminsFor(active)).includes(myAuthUid);
     $('rename-league-btn').hidden = !isAdmin;
 

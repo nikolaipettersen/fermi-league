@@ -131,10 +131,28 @@ async function renameLeague(leagueId, name) {
 
 function collectionsFor(leagueId) {
   if (leagueId === LEGACY_LEAGUE_ID) {
-    return { players: db.collection('players'), scores: db.collection('scores'), names: db.collection('names') };
+    return {
+      players: db.collection('players'), scores: db.collection('scores'), names: db.collection('names'),
+      pins: db.collection('pins'), claims: db.collection('claims')
+    };
   }
   const ref = db.collection('leagues').doc(leagueId);
-  return { players: ref.collection('players'), scores: ref.collection('scores'), names: ref.collection('names') };
+  return {
+    players: ref.collection('players'), scores: ref.collection('scores'), names: ref.collection('names'),
+    pins: ref.collection('pins'), claims: ref.collection('claims')
+  };
+}
+
+/* ---------------- Player PINs ---------------- */
+// A PIN stops someone else from typing your name on their device and
+// taking over your scores. Only a SHA-256 hash is stored, in pins/{id},
+// which no client can read; firestore.rules compares it against the hash
+// a merging device writes to its own claims/{authUid} doc.
+function isValidPin(pin) { return /^[0-9]{4,8}$/.test(pin || ''); }
+async function hashPin(playerId, pin) {
+  const bytes = new TextEncoder().encode('fermi-league-pin|' + playerId + '|' + pin);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 // Doc id for a player name in a league's names/ index, which is what makes
 // names unique per league (case-insensitive). Must stay identical to
