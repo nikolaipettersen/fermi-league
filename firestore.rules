@@ -36,7 +36,7 @@ rules_version = '2';
 //   names/ index next to players/ (see nameKey below).
 // - A score must look exactly like what the app writes: a date that is
 //   "today" in some time zone, three multipliers between 1 and 100000, and
-//   an avg that really is their geometric mean.
+//   an avg that really is their geometric mean (each capped at 1000x).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -139,12 +139,19 @@ service cloud.firestore {
         request.time >= timestamp.date(int(date.split('-')[0]), int(date.split('-')[1]), int(date.split('-')[2])) - duration.value(14, 'h') &&
         request.time < timestamp.date(int(date.split('-')[0]), int(date.split('-')[1]), int(date.split('-')[2])) + duration.value(36, 'h');
     }
-    // avg was computed from unrounded inputs, then everything was rounded
-    // to 2 decimals, so allow ~0.6% relative slack plus rounding.
+    // avg is the geometric mean with each multiplier capped at 1000x, as
+    // fermi.gg does. It was computed from unrounded inputs, then
+    // everything was rounded to 2 decimals, so allow ~0.6% relative slack
+    // plus rounding.
+    function capped(v) {
+      return v > 1000 ? 1000 : v;
+    }
+    function cappedGeoMean(d) {
+      return math.pow(capped(d.q1) * capped(d.q2) * capped(d.q3), 1.0 / 3);
+    }
     function isGeoMean(d) {
       return d.avg is number &&
-        math.abs(d.avg - math.pow(d.q1 * d.q2 * d.q3, 1.0 / 3)) <=
-          0.01 + 0.006 * math.pow(d.q1 * d.q2 * d.q3, 1.0 / 3);
+        math.abs(d.avg - cappedGeoMean(d)) <= 0.01 + 0.006 * cappedGeoMean(d);
     }
     function isValidScoreData(d) {
       return d.keys().hasOnly(['uid', 'date', 'q1', 'q2', 'q3', 'avg', 'submittedAt']) &&

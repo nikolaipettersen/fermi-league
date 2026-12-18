@@ -58,7 +58,10 @@ function formatWeekLabel(mon, sun) {
 // Geometric mean — matches how fermi.gg itself combines the three
 // multiplier scores (an arithmetic mean gave a slightly different number
 // than the site showed).
-function avg3(a, b, c) { return Math.cbrt(a * b * c); }
+// Like fermi.gg, each question counts at most 1000x toward the average
+// (firestore.rules checks the stored avg with the same cap).
+const MULT_CAP = 1000;
+function avg3(a, b, c) { return Math.cbrt(Math.min(a, MULT_CAP) * Math.min(b, MULT_CAP) * Math.min(c, MULT_CAP)); }
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 function showToast(msg) {
   const t = $('toast');
