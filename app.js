@@ -193,10 +193,10 @@ $('paste-input').addEventListener('input', () => {
     pr.className = 'parsed-result'; pr.hidden = false;
     pr.innerHTML =
       '<div class="parsed-scores">' +
-      '<div class="parsed-score-item"><span class="label">Q1</span> <span class="value">\u00d7' + r.q1.toFixed(2) + '</span></div>' +
-      '<div class="parsed-score-item"><span class="label">Q2</span> <span class="value">\u00d7' + r.q2.toFixed(2) + '</span></div>' +
-      '<div class="parsed-score-item"><span class="label">Q3</span> <span class="value">\u00d7' + r.q3.toFixed(2) + '</span></div>' +
-      '<div class="parsed-avg">avg <strong>\u00d7' + a.toFixed(2) + '</strong></div></div>';
+      '<div class="parsed-score-item"><span class="label">Q1</span> <span class="value">' + r.q1.toFixed(2) + '\u00d7</span></div>' +
+      '<div class="parsed-score-item"><span class="label">Q2</span> <span class="value">' + r.q2.toFixed(2) + '\u00d7</span></div>' +
+      '<div class="parsed-score-item"><span class="label">Q3</span> <span class="value">' + r.q3.toFixed(2) + '\u00d7</span></div>' +
+      '<div class="parsed-avg">avg <strong>' + a.toFixed(2) + '\u00d7</strong></div></div>';
   } else {
     parsedScores = null;
     pr.className = 'parsed-result error'; pr.hidden = false;
@@ -328,7 +328,8 @@ function render() {
         $('score-entry').hidden = true;
         $('already-submitted').hidden = false;
         const a = (typeof sub.avg === 'number') ? sub.avg : avg3(sub.q1, sub.q2, sub.q3);
-        $('recap').innerHTML = '<span>\u00d7' + sub.q1 + '</span> <span>\u00d7' + sub.q2 + '</span> <span>\u00d7' + sub.q3 + '</span> <span>avg <strong>\u00d7' + a.toFixed(2) + '</strong></span>';
+        $('recap').innerHTML = '<div class="recap-avg">' + a.toFixed(2) + '\u00d7</div>' +
+          '<div class="recap-qs"><span><b>Q1</b> ' + sub.q1 + '\u00d7</span><span><b>Q2</b> ' + sub.q2 + '\u00d7</span><span><b>Q3</b> ' + sub.q3 + '\u00d7</span></div>';
       } else {
         $('score-entry').hidden = false;
         $('already-submitted').hidden = true;
@@ -363,7 +364,7 @@ function renderDaily() {
     return;
   }
   const rows = ranked.map(r => {
-    try { return rowHTML(r, r.points, 'pts', '\u00d7' + r.q1 + '  \u00d7' + r.q2 + '  \u00d7' + r.q3 + '   <span class="avg">avg \u00d7' + r.avg.toFixed(2) + '</span>', isAdmin); }
+    try { return rowHTML(r, r.points, 'pts', '<span class="avg">' + r.avg.toFixed(2) + '\u00d7</span> <span class="qs">' + r.q1 + '\u00d7 \u00b7 ' + r.q2 + '\u00d7 \u00b7 ' + r.q3 + '\u00d7</span>', isAdmin); }
     catch (e) { console.error('row error', e, r); return ''; }
   }).join('');
   $('leaderboard-content').innerHTML = '<div class="leaderboard">' + rows + '</div>';
@@ -423,13 +424,11 @@ function renderAllTime() {
 function rowHTML(entry, mainVal, mainLbl, detail, showDelete) {
   const isMe = entry.uid === myId;
   const name = getName(entry.uid);
-  const initials = name.split(/\s+/).map(w => w[0] || '').join('').toUpperCase().slice(0, 2) || '?';
   const rc = entry.rank <= 3 ? 'r' + entry.rank : '';
   const delBtn = (showDelete && entry.docId) ? '<button class="lb-delete" data-doc="' + escapeHtml(entry.docId) + '" onclick="window._deleteScore(this,this.dataset.doc)">\u2715</button>' : '';
   return '<div class="lb-row' + (isMe ? ' is-me' : '') + '">' +
     '<div class="lb-rank ' + rc + '">' + entry.rank + '</div>' +
-    '<div class="lb-avatar">' + escapeHtml(initials) + '</div>' +
-    '<div class="lb-info"><div class="lb-name">' + escapeHtml(name) + (isMe ? ' <span style="opacity:.5">(you)</span>' : '') + '</div>' +
+    '<div class="lb-info"><div class="lb-name">' + escapeHtml(name) + (isMe ? ' <span class="you-tag">you</span>' : '') + '</div>' +
     '<div class="lb-detail">' + detail + '</div></div>' +
     '<div class="lb-score"><div class="lb-points">' + mainVal + '</div><div class="lb-points-label">' + mainLbl + '</div></div>' + delBtn + '</div>';
 }

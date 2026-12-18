@@ -8,16 +8,18 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎯</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#e9e6de" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191817" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <div class="gate">
-  <div class="gate-card" id="gate-card">
-    <div class="gate-mark">&#402;</div>
-    <h1 class="gate-title">Fermi League</h1>
-    <p class="gate-sub" id="gate-sub">A private estimation league.<br>Enter the join code to get in.</p>
+  <div class="gate-card hero-card" id="gate-card">
+    <div class="hero-top"><span class="hero-brand">Fermi League</span><span>Private league</span></div>
+    <h1 class="gate-title">Out&#8209;guess your <span class="scribble">friends.</span></h1>
+    <p class="gate-sub" id="gate-sub">A private daily leaderboard for Fermi players.<br>Enter your join code to get in.</p>
 
     <p class="gate-status" id="gate-status" hidden>Checking&hellip;</p>
 
@@ -30,7 +32,8 @@
   </div>
 
   <section class="guide" aria-labelledby="guide-title">
-    <h2 class="guide-title" id="guide-title">New here? Start in four steps</h2>
+    <h2 class="guide-title" id="guide-title"><span class="marker">New here?</span></h2>
+    <p class="guide-lede">Start in four steps.</p>
     <ol class="guide-steps">
       <li>
         <strong>Play today's Fermi at <a href="https://fermi.gg" target="_blank" rel="noopener">fermi.gg</a>.</strong>
