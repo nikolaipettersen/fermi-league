@@ -1,11 +1,101 @@
+# Fermi League
 
+A private leaderboard for daily [fermi.gg](https://fermi.gg) estimation results.
+
+Each day, players paste their fermi.gg share text (or type their three multipliers by hand). The board ranks everyone by the geometric mean of their multipliers, where lower is better. Daily placings earn rank points, which are summed into a weekly table (Monday to Sunday) and an all-time table.
+
+Anyone with a join code can get in. Typing a code nobody has used yet offers to create a new league, and whoever creates it becomes that league's admin.
+
+## How it's built
+
+- Plain static HTML, CSS and JavaScript. No build step, no dependencies to install.
+- Hosted on GitHub Pages straight from this repository.
+- Backend is Firebase: anonymous Authentication plus Cloud Firestore, loaded from the Firebase compat SDK (10.14.1) via `<script>` tags.
+
+| File | What it does |
+| --- | --- |
+| `index.html`, `gate.js` | Join-code gate. Signs in anonymously, checks the code, then sends you to the board. |
+| `board.html`, `app.js` | The leaderboard: score entry, daily/weekly/all-time tables, admin tools. |
+| `parse.js` | Parses pasted fermi.gg share text and computes the score average (`avg3`: geometric mean, each question capped at 1000x like fermi.gg). |
+| `tests/` | Parser tests and sample pastes (see Tests below). |
+| `shared.js` | Firebase setup and league helpers shared by both pages. |
+| `firebase-config.js` | The Firebase web app config for the `fermi-league` project. |
+| `style.css` | All styling. |
+| `firestore.rules` | Firestore security rules (see the comments at the top of the file for the security model). |
+| `firebase.json`, `.firebaserc` | Lets the Firebase CLI deploy `firestore.rules` from this repo. |
+
+### Data layout
+
+- **Legacy league** (the original one) lives at the database root: `meta/league` (join code, name, `adminUids`), `players/{uid}`, `scores/{date~uid}` and `names/{nameKey}`.
+- **Every other league** lives under `leagues/{CODE}`, where the document id is the join code uppercased with everything but letters and digits removed. It holds `adminUids` and `name`, with `players`, `scores` and `names` subcollections in the same shape as the legacy ones.
+- A player doc's `linkedUids` lists every device (anonymous auth uid) allowed to play as that player, so one person can merge several browsers into one identity.
+- `names/{nameKey}` maps a key made from the lowercased player name (`nameKey` in `shared.js`) to the player who holds it, which is how the rules keep names unique per league.
+
+## Running locally
+
+Because it's all static files, any local web server works:
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+Opening `index.html` directly from disk (`file://`) won't work, since Firebase Auth needs a real origin. If you serve from a new hostname, add it under Firebase console > Authentication > Settings > Authorized domains (`localhost` is allowed by default).
+
+Local runs talk to the real `fermi-league` Firestore database, so anything you submit shows up on the live board.
 
 ## Tests
 
 The share-text parser (`parse.js`) has tests that need no install or build. From the repo root, with Node 18 or newer:
 
-```
+```sh
 node --test
 ```
 
 To cover a new paste, add it to `tests/pastes.js`.
+
+## Firebase configuration
+
+`firebase-config.js` holds the web app config. These values identify the Firebase project; they are not secrets, and it's normal for them to be public. Access control is handled entirely by `firestore.rules`.
+
+To point the app at a different Firebase project:
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com/).
+2. Enable **Authentication > Sign-in method > Anonymous**.
+3. Create a **Firestore** database.
+4. Under **Project settings > General > Your apps**, add a Web app and copy its config object into `firebase-config.js`.
+5. Add your site's domain (for example `yourname.github.io`) to **Authentication > Settings > Authorized domains**.
+6. Deploy the rules (below), changing the project id in `.firebaserc` first.
+
+## Deploying
+
+### The site
+
+Push to `main`. GitHub Pages serves the repository root, so changes go live within a minute or two. The pages load scripts with a cache-busting query string, so visitors pick up new JS without a hard refresh.
+
+### Firestore rules
+
+Rules are deployed from `firestore.rules` with the Firebase CLI, instead of pasting them into the console.
+
+One-time setup:
+
+```sh
+npm install -g firebase-tools
+firebase login
+```
+
+Then, from the repo root:
+
+```sh
+firebase deploy --only firestore:rules
+```
+
+`.firebaserc` already points at the `fermi-league` project. To check the rules compile without deploying, run `firebase deploy --only firestore:rules --dry-run`.
+
+Once rules are deployed from the repo, avoid editing them in the console: the next CLI deploy will overwrite console edits. If you do change them in the console, copy the result back into `firestore.rules`.
+
+## Admin tasks
+
+- **League admins** are the uids in a league's `adminUids`. Admins can delete score entries and rename their league from the board. The founder of a new league is added automatically.
+- **Adding another admin** is done by hand in the Firestore console: add the person's uid to `adminUids` on `leagues/{CODE}` (or `meta/league` for the legacy league).
+- **Changing the legacy league's join code**: edit the `joinCode` field on `meta/league` in the console. Other leagues' codes are their document ids and can't be changed in place.
