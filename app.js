@@ -50,7 +50,7 @@ function formatWeekLabel(mon, sun) {
   if (mon.getMonth() === sun.getMonth()) return mon.getDate() + '\u2013' + sun.getDate() + ' ' + mn[mon.getMonth()];
   return mon.getDate() + ' ' + mn[mon.getMonth()] + ' \u2013 ' + sun.getDate() + ' ' + mn[sun.getMonth()];
 }
-// avg3 (geometric mean of the three multipliers) lives in parse.js.
+// avg3 (geometric mean of the three multipliers, each capped at 1000x) lives in parse.js.
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 function showToast(msg) {
   const t = $('toast');

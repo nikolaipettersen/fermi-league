@@ -18,6 +18,12 @@ test('avg3 is the geometric mean', () => {
   assert.ok(Math.abs(avg3(1.2, 3.5, 40) - 5.52) < 0.005);
 });
 
+test('avg3 caps each factor at 1000x like fermi.gg', () => {
+  assert.equal(avg3(1000, 1000, 1000), 1000);
+  assert.equal(avg3(5000, 1, 1), 10);
+  assert.ok(Math.abs(avg3(5000, 2.5, 1.01) - 13.6) < 0.05);
+});
+
 test('fallback drops a geometric-mean summary that leads the paste', () => {
   // Arithmetic mean of these is 14.9, so the old parser missed the summary
   // and returned [5.52, 40, 1.2].

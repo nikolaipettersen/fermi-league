@@ -2,13 +2,16 @@
 // so it can run both in the browser (loaded before app.js, which uses the
 // globals below) and under plain Node for the tests in tests/.
 
-// Geometric mean: matches how fermi.gg itself combines the three
-// multiplier scores (an arithmetic mean gave a slightly different number
-// than the site showed).
-function avg3(a, b, c) { return Math.cbrt(a * b * c); }
-
 // fermi.gg's overall score caps each factor at 1000x before averaging.
 const FERMI_FACTOR_CAP = 1000;
+
+// Geometric mean with each factor held to 1..1000x: matches how fermi.gg
+// itself combines the three multiplier scores, so a 5,000x miss counts as
+// 1000x here too.
+function avg3(a, b, c) {
+  const f = v => Math.min(FERMI_FACTOR_CAP, Math.max(1, v));
+  return Math.cbrt(f(a) * f(b) * f(c));
+}
 
 function parseFermiText(text) {
   // fermi.gg writes misses of 1000x or more with en-US thousands separators
@@ -31,8 +34,8 @@ function parseFermiText(text) {
 
   // Fallback for anything pasted in a different shape: collect every
   // multiplier-looking number, then try to spot which one is a summary
-  // (the geometric mean of the other three, the way fermi.gg computes its
-  // overall score, with each factor capped at 1000x) so we can discard it.
+  // (avg3 of the other three, the way fermi.gg computes its overall
+  // score) so we can discard it.
   // [ \t] (not \s) keeps these from crossing a line break and picking up
   // the next line's question-number label as if it were a score.
   const mult = [];
@@ -52,8 +55,7 @@ function parseFermiText(text) {
       for (let a = 0; a < rest.length - 2; a++)
         for (let b = a + 1; b < rest.length - 1; b++)
           for (let cc = b + 1; cc < rest.length; cc++) {
-            const cap = v => Math.min(v, FERMI_FACTOR_CAP);
-            const mean = avg3(cap(rest[a]), cap(rest[b]), cap(rest[cc]));
+            const mean = avg3(rest[a], rest[b], rest[cc]);
             const tolerance = Math.max(0.02, mean * 0.01);
             if (Math.abs(mean - c) < tolerance) return { q1: rest[a], q2: rest[b], q3: rest[cc] };
           }
