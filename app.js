@@ -75,6 +75,10 @@ $('name-save').addEventListener('click', async () => {
   const name = $('name-input').value.trim();
   if (!name) return;
   $('name-save').disabled = true;
+  // A new player should land on "Log today's result" right after this, not
+  // get auto-scrolled down to the standings. Set this before the write,
+  // since Firestore fires the local snapshot (and a render) before it resolves.
+  hasAutoScrolled = true;
 
   // Is that name already taken by someone else in this league? playerNames
   // is already kept live-synced (subscribeToLeague started at boot), so no
@@ -99,6 +103,7 @@ $('name-save').addEventListener('click', async () => {
         playerNames[myId] = name;
         showToast('Welcome back, ' + name);
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       // Declined: names are unique per league, so pick another one.
@@ -121,6 +126,7 @@ $('name-save').addEventListener('click', async () => {
     playerNames[myId] = name;
     showToast('Welcome, ' + name);
     render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) {
     console.error(e);
     showToast('Could not save your name');
