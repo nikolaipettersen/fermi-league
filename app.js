@@ -98,14 +98,16 @@ $('name-save').addEventListener('click', async () => {
         alert(
           '"' + name + '" is already in this league.\n\n' +
           'If that\'s you, open the board on the device you joined with, tap \u{1F512} Set PIN at the top, ' +
-          'then come back here and type your name again. Otherwise, pick another name.'
+          'then come back here and type your name again. If you no longer have that device, ask a league ' +
+          'admin to reset your PIN. Otherwise, pick another name.'
         );
         $('name-save').disabled = false;
         return;
       }
       const pin = prompt(
         '"' + name + '" is already in this league.\n\n' +
-        'If that\'s you, enter your PIN to continue with your score history on this device:'
+        'If that\'s you, enter your PIN to continue with your score history on this device. ' +
+        'Forgot it? Ask a league admin to reset it.'
       );
       if (pin !== null) {
         const hash = await hashPin(existingUid, pin.trim());
@@ -185,6 +187,40 @@ $('rename-league-btn').addEventListener('click', () => {
       renderLeagueSwitcher();
     })
     .catch(() => showToast('Could not rename the league (admin only)'));
+});
+
+/* ---------------- Admin PIN reset ---------------- */
+// For a player locked out of their name (forgot the PIN, or lost the only
+// device and never set one). The admin picks a new PIN and tells the
+// player, who types their name on the new device, enters it, then can
+// change it with the lock button.
+$('reset-pin-btn').addEventListener('click', async () => {
+  if (!isAdmin) return;
+  const typed = prompt('Reset the PIN for which player? Type their name:');
+  if (typed === null || !typed.trim()) return;
+  const want = typed.trim().toLowerCase();
+  const uid = Object.keys(playerNames).find(u => playerNames[u].trim().toLowerCase() === want);
+  if (!uid) { showToast('No player called "' + typed.trim() + '"'); return; }
+  const name = playerNames[uid];
+  const pin = prompt(
+    'New PIN for ' + name + ' (4 to 8 digits).\n\n' +
+    'Tell them the PIN. They type their name on their new device, enter this PIN, ' +
+    'then can pick their own with the \u{1F512} button.'
+  );
+  if (pin === null) return;
+  if (!isValidPin(pin.trim())) { showToast('A PIN is 4 to 8 digits'); return; }
+  try {
+    const batch = db.batch();
+    batch.set(pinsRef.doc(uid), { hash: await hashPin(uid, pin.trim()) });
+    batch.update(playersRef.doc(uid), { hasPin: true });
+    await batch.commit();
+    playerHasPin[uid] = true;
+    render();
+    showToast('PIN for ' + name + ' is now ' + pin.trim());
+  } catch (e) {
+    console.error(e);
+    showToast('Could not reset the PIN (admin only)');
+  }
 });
 
 $('whoami-btn').addEventListener('click', () => {
@@ -691,6 +727,7 @@ if (switcherEl) {
     claimsRef = cols.claims;
     isAdmin = (await adminsFor(active)).includes(myAuthUid);
     $('rename-league-btn').hidden = !isAdmin;
+    $('admin-tools').hidden = !isAdmin;
 
     $('checking-access').hidden = true;
     $('app').hidden = false;

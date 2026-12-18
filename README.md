@@ -30,7 +30,7 @@ Anyone with a join code can get in. Typing a code nobody has used yet offers to 
 - **Every other league** lives under `leagues/{CODE}`, where the document id is the join code uppercased with everything but letters and digits removed. It holds `adminUids` and `name`, with `players` and `scores` subcollections in the same shape as the legacy ones.
 - Player names are unique per league, ignoring case, enforced by a `names/{key}` index next to `players/` (at the root for the legacy league).
 - A player doc's `linkedUids` lists every device (anonymous auth uid) allowed to play as that player, so one person can merge several browsers into one identity.
-- Adding a new device to an existing player needs that player's PIN. `pins/{playerId}` holds a SHA-256 hash of it that no client can read; the new device writes the same hash to its own `claims/{authUid}` doc in the same batch as the merge, and the rules compare them. A player without a PIN can't be taken over from a new device. Players set or change their PIN with the lock button next to their name.
+- Adding a new device to an existing player needs that player's PIN. `pins/{playerId}` holds a SHA-256 hash of it that no client can read; the new device writes the same hash to its own `claims/{authUid}` doc in the same batch as the merge, and the rules compare them. A player without a PIN can't be taken over from a new device. Players set or change their PIN with the lock button next to their name. A league admin can reset any player's PIN from the Admin button at the bottom of the board (it sets a new PIN the admin chooses, which the player then uses on their new device); the rules allow an admin to write `pins/{playerId}` and flip `hasPin` to true, nothing else on the player doc.
 
 ## Running locally
 

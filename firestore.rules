@@ -29,6 +29,11 @@ rules_version = '2';
 //   the same hash to its own claims/{authUid} doc in the same batch. A
 //   player with no PIN can't be merged into at all, so "self-service" now
 //   means "if you know the PIN".
+// - A league's admins may set a new PIN for any player in that league (a
+//   reset, for a player who forgot theirs or never set one and lost their
+//   device). The admin tells the player the new PIN, and the player uses
+//   it to continue on their new device, then picks their own. This means
+//   an admin could take over a player's name; admins are trusted that far.
 // - Only uids listed in a league's adminUids can delete score entries in
 //   that league, or rename that league (leagues/{id}.name, or meta/league's
 //   name for the legacy league) — renaming was already covered by the
@@ -101,7 +106,8 @@ service cloud.firestore {
         getAfter(path(base + '/claims/' + request.auth.uid)).data.hash ==
           get(path(base + '/pins/' + uid)).data.hash;
     }
-    function canUpdatePlayerDoc(uid, base) {
+    // isAdmin: whether the signed-in device is an admin of this league.
+    function canUpdatePlayerDoc(uid, base, isAdmin) {
       return isSignedIn() && playerFieldsOk() && hasPinOk(uid, base) &&
         // A changed name must be valid and held by this player in the index.
         (request.resource.data.name == resource.data.name ||
@@ -124,7 +130,12 @@ service cloud.firestore {
             request.resource.data.linkedUids.size() == resource.data.linkedUids.size() + 1 &&
             request.resource.data.linkedUids.hasAll(resource.data.linkedUids) &&
             request.auth.uid in request.resource.data.linkedUids &&
-            pinProven(uid, base))
+            pinProven(uid, base)) ||
+          // An admin's PIN reset: only hasPin may change, to true (and
+          // hasPinOk above checks the new pin doc lands in the same batch).
+          (isAdmin &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasPin']) &&
+            request.resource.data.hasPin == true)
         );
     }
     // Is the signed-in device one of this player's devices?
@@ -137,9 +148,9 @@ service cloud.firestore {
     }
     // pins/{playerId} = {hash}: a SHA-256 hex digest computed in the
     // browser from the player id and PIN. Never readable by clients; only
-    // the player's own devices may set or change it.
-    function canWritePinDoc(playerPath, uid) {
-      return isPlayerDevice(playerPath, uid) &&
+    // the player's own devices, or a league admin (a reset), may set it.
+    function canWritePinDoc(playerPath, uid, isAdmin) {
+      return (isPlayerDevice(playerPath, uid) || (isAdmin && exists(playerPath))) &&
         request.resource.data.keys().hasOnly(['hash']) &&
         request.resource.data.hash is string &&
         request.resource.data.hash.matches('^[0-9a-f]{64}$');
@@ -246,11 +257,11 @@ service cloud.firestore {
     match /players/{uid} {
       allow read: if isSignedIn();
       allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents');
-      allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents');
+      allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents', isLegacyAdmin());
     }
     match /pins/{uid} {
       allow read, delete: if false;
-      allow create, update: if canWritePinDoc(/databases/$(database)/documents/players/$(uid), uid);
+      allow create, update: if canWritePinDoc(/databases/$(database)/documents/players/$(uid), uid, isLegacyAdmin());
     }
     match /claims/{authUid} {
       allow read, delete: if isSignedIn() && request.auth.uid == authUid;
@@ -291,11 +302,11 @@ service cloud.firestore {
       match /players/{uid} {
         allow read: if isSignedIn();
         allow create: if canCreatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId);
-        allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId);
+        allow update: if canUpdatePlayerDoc(uid, '/databases/' + database + '/documents/leagues/' + leagueId, isLeagueAdmin(leagueId));
       }
       match /pins/{uid} {
         allow read, delete: if false;
-        allow create, update: if canWritePinDoc(/databases/$(database)/documents/leagues/$(leagueId)/players/$(uid), uid);
+        allow create, update: if canWritePinDoc(/databases/$(database)/documents/leagues/$(leagueId)/players/$(uid), uid, isLeagueAdmin(leagueId));
       }
       match /claims/{authUid} {
         allow read, delete: if isSignedIn() && request.auth.uid == authUid;
