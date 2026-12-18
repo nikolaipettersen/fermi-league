@@ -143,6 +143,73 @@ body {
   padding: 8px 0;
 }
 
+.gate-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+/* ---------- New player guide (join page) ---------- */
+.gate { flex-direction: column; gap: 20px; }
+.guide {
+  max-width: 380px;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 24px 28px;
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.6;
+}
+.guide-title {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+.guide-steps { list-style: none; counter-reset: step; }
+.guide-steps li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 34px;
+  margin-bottom: 14px;
+}
+.guide-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0; top: 0;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: var(--brass-light);
+  color: var(--brass-deep);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  display: flex; align-items: center; justify-content: center;
+}
+.guide-steps strong { display: block; color: var(--ink); font-weight: 600; }
+.guide a, .panel-sub a, .panel-next a, .how-it-works a { color: var(--brass-deep); font-weight: 600; }
+.guide-cta {
+  display: block;
+  text-align: center;
+  padding: 11px;
+  border: 1px solid var(--brass);
+  color: var(--brass-deep);
+  font-weight: 600;
+  text-decoration: none;
+  margin: 4px 0 14px;
+}
+.guide-cta:hover { background: var(--brass-light); }
+.guide-note { font-size: 12px; }
+.panel-next {
+  font-size: 13px;
+  color: var(--ink-muted);
+  margin: -6px 0 16px;
+  padding: 10px 12px;
+  background: var(--brass-light);
+}
+
 /* ---------- Board loading state ---------- */
 .loading-screen {
   min-height: 100vh;
