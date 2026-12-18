@@ -2,42 +2,90 @@
 // "Copy Text" output into a new entry and list the three per-question
 // multipliers it should yield, in order.
 //
-// NOTE: the entries marked "reconstructed" follow the layout described in
-// parse.js and the fermi.gg results card (Fermi No. 005: overall 1.94x,
-// Top 8%) but were not copied from the site. Replace them with genuine
-// pastes when you have some.
+// The "fermi.gg format" entries were written by hand to match the share
+// text fermi.gg's own code builds (checked against the site's script on
+// 2026-12-18), not copied from someone's clipboard:
+//
+//   Fermi · No. <n>
+//   01 <↑|↓|=> <factor>×     (two spaces instead of an arrow if unknown)
+//   02 ...
+//   03 ...
+//   ─────────
+//   <score>× score · top <p>%   (" · top p%" left out when unknown)
+//   <https://fermi.gg/daily>
+//
+// Factors under 10 show 2 decimals, under 100 show 1, and anything else is
+// a whole number with commas ("1,347×"). The score is the geometric mean
+// of the factors, each capped at 1000×.
+const lines = (...l) => l.join('\n');
+
 exports.pastes = [
   {
-    name: 'reconstructed: standard labeled share text',
-    text: [
-      'Fermi No. 005 \u00b7 1.94\u00d7',
-      'Top 8%',
-      '01  1.45\u00d7',
-      '02  2.18\u00d7',
-      '03  2.31\u00d7',
+    name: 'fermi.gg format: typical day',
+    text: lines(
+      'Fermi \u00b7 No. 5',
+      '01 \u2193 1.45\u00d7',
+      '02 \u2191 2.18\u00d7',
+      '03 \u2193 2.31\u00d7',
+      '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500',
+      '1.94\u00d7 score \u00b7 top 8%',
+      '<https://fermi.gg/daily>',
+    ),
+    expect: [1.45, 2.18, 2.31],
+  },
+  {
+    name: 'fermi.gg format: exact answer, one-decimal factors, no top %',
+    text: lines(
+      'Fermi \u00b7 No. 12',
+      '01 = 1.00\u00d7',
+      '02 \u2193 34.0\u00d7',
+      '03 \u2193 27.5\u00d7',
+      '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500',
+      '9.78\u00d7 score',
+      '<https://fermi.gg/daily>',
+    ),
+    expect: [1, 34, 27.5],
+  },
+  {
+    name: 'fermi.gg format: big miss with a thousands separator',
+    text: lines(
+      'Fermi \u00b7 No. 20',
+      '01 \u2191 312\u00d7',
+      '02 \u2193 1.30\u00d7',
+      '03 \u2191 1,347\u00d7',
+      '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500',
+      '74.0\u00d7 score \u00b7 top 41%',
+      '<https://fermi.gg/daily>',
+    ),
+    expect: [312, 1.3, 1347],
+  },
+  {
+    name: 'fermi.gg format: no arrows, factor over the 1000x cap',
+    text: lines(
+      'Fermi \u00b7 No. 33',
+      '01  5,000\u00d7',
+      '02  2.50\u00d7',
+      '03  1.01\u00d7',
+      '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500',
+      '13.6\u00d7 score \u00b7 top 97%',
       'fermi.gg',
-    ].join('\n'),
+    ),
+    expect: [5000, 2.5, 1.01],
+  },
+  {
+    name: 'labels lost in a chat app: falls back and drops the score line',
+    text: lines(
+      'Fermi \u00b7 No. 20',
+      '312\u00d7',
+      '1.30\u00d7',
+      '1,347\u00d7',
+      '74.0\u00d7 score \u00b7 top 41%',
+    ),
+    expect: [312, 1.3, 1347],
+  },
+  {
+    name: 'one line, score first, labels lost',
+    text: 'Fermi \u00b7 No. 5 \u2014 1.94\u00d7 score: 1.45\u00d7 2.18\u00d7 2.31\u00d7',
     expect: [1.45, 2.18, 2.31],
-  },
-  {
-    name: 'reconstructed: labeled with emoji and summary last',
-    text: [
-      'Fermi No. 012',
-      '01 \ud83d\udfe9 1.08\u00d7',
-      '02 \ud83d\udfe8 3.40\u00d7',
-      '03 \ud83d\udfe5 27.5\u00d7',
-      'Overall 4.66\u00d7',
-    ].join('\n'),
-    expect: [1.08, 3.4, 27.5],
-  },
-  {
-    name: 'reconstructed: labels stripped by a chat app, summary first',
-    text: 'Fermi No. 005 1.94\u00d7 Top 8%\n1.45\u00d7\n2.18\u00d7\n2.31\u00d7\nfermi.gg',
-    expect: [1.45, 2.18, 2.31],
-  },
-  {
-    name: 'reconstructed: big misses in the hundreds',
-    text: 'Fermi No. 020 \u2014 52.0x\n01  312x\n02  1.30x\n03  347x',
-    expect: [312, 1.3, 347],
   },
 ];

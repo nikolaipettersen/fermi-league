@@ -7,7 +7,14 @@
 // than the site showed).
 function avg3(a, b, c) { return Math.cbrt(a * b * c); }
 
+// fermi.gg's overall score caps each factor at 1000x before averaging.
+const FERMI_FACTOR_CAP = 1000;
+
 function parseFermiText(text) {
+  // fermi.gg writes misses of 1000x or more with en-US thousands separators
+  // ("1,347\u00d7"). Drop those commas so the number parses as one value.
+  text = text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+
   // Preferred path: fermi.gg's own share format labels each score's line
   // "01", "02", "03", e.g. "01  5.09×". This is unambiguous, so try it
   // before falling back to guesswork.
@@ -24,8 +31,8 @@ function parseFermiText(text) {
 
   // Fallback for anything pasted in a different shape: collect every
   // multiplier-looking number, then try to spot which one is a summary
-  // (the geometric mean of the other three, same as avg3 and fermi.gg's
-  // own overall score) so we can discard it.
+  // (the geometric mean of the other three, the way fermi.gg computes its
+  // overall score, with each factor capped at 1000x) so we can discard it.
   // [ \t] (not \s) keeps these from crossing a line break and picking up
   // the next line's question-number label as if it were a score.
   const mult = [];
@@ -45,7 +52,8 @@ function parseFermiText(text) {
       for (let a = 0; a < rest.length - 2; a++)
         for (let b = a + 1; b < rest.length - 1; b++)
           for (let cc = b + 1; cc < rest.length; cc++) {
-            const mean = avg3(rest[a], rest[b], rest[cc]);
+            const cap = v => Math.min(v, FERMI_FACTOR_CAP);
+            const mean = avg3(cap(rest[a]), cap(rest[b]), cap(rest[cc]));
             const tolerance = Math.max(0.02, mean * 0.01);
             if (Math.abs(mean - c) < tolerance) return { q1: rest[a], q2: rest[b], q3: rest[cc] };
           }
