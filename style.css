@@ -63,6 +63,11 @@ body {
   background-attachment: local;
 }
 
+/* The hidden attribute must always win. Without this, any element whose
+   class sets display (like .loading-screen's display: flex) stays visible
+   even after the script sets hidden = true. */
+[hidden] { display: none !important; }
+
 /* ---------- Join gate ---------- */
 .gate {
   min-height: 100vh;

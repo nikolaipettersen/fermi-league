@@ -131,10 +131,16 @@ async function renameLeague(leagueId, name) {
 
 function collectionsFor(leagueId) {
   if (leagueId === LEGACY_LEAGUE_ID) {
-    return { players: db.collection('players'), scores: db.collection('scores') };
+    return { players: db.collection('players'), scores: db.collection('scores'), names: db.collection('names') };
   }
   const ref = db.collection('leagues').doc(leagueId);
-  return { players: ref.collection('players'), scores: ref.collection('scores') };
+  return { players: ref.collection('players'), scores: ref.collection('scores'), names: ref.collection('names') };
+}
+// Doc id for a player name in a league's names/ index, which is what makes
+// names unique per league (case-insensitive). Must stay identical to
+// nameKey() in firestore.rules.
+function nameKey(name) {
+  return 'n_' + name.toLowerCase().replace(/\|/g, '|p').replace(/\//g, '|s');
 }
 async function adminsFor(leagueId) {
   return leagueId === LEGACY_LEAGUE_ID ? legacyAdmins() : leagueAdmins(leagueId);

@@ -15,10 +15,15 @@ let inputMode = 'paste';
 let parsedScores = null;
 let scoresUnsub = null;
 let playersUnsub = null;
+let namesUnsub = null;
+let nameIndex = null;
+const playerDocHasName = {};      // nameKey -> player uid, live-synced from names/
+const nameBackfillTried = new Set();
 
 let activeLeagueId = null;
 let playersRef = null;
 let scoresRef = null;
+let namesRef = null;
 
 /* ---------------- Date helpers ---------------- */
 
@@ -50,10 +55,8 @@ function formatWeekLabel(mon, sun) {
   if (mon.getMonth() === sun.getMonth()) return mon.getDate() + '\u2013' + sun.getDate() + ' ' + mn[mon.getMonth()];
   return mon.getDate() + ' ' + mn[mon.getMonth()] + ' \u2013 ' + sun.getDate() + ' ' + mn[sun.getMonth()];
 }
-// Geometric mean — matches how fermi.gg itself combines the three
-// multiplier scores (an arithmetic mean gave a slightly different number
-// than the site showed).
-function avg3(a, b, c) { return Math.cbrt(a * b * c); }
+// avg3 (geometric mean of the three multipliers, each capped at 1000x) lives in parse.js.
+// firestore.rules checks the stored avg with the same cap.
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 function showToast(msg) {
   const t = $('toast');
@@ -72,6 +75,10 @@ $('name-save').addEventListener('click', async () => {
   const name = $('name-input').value.trim();
   if (!name) return;
   $('name-save').disabled = true;
+  // A new player should land on "Log today's result" right after this, not
+  // get auto-scrolled down to the standings. Set this before the write,
+  // since Firestore fires the local snapshot (and a render) before it resolves.
+  hasAutoScrolled = true;
 
   // Is that name already taken by someone else in this league? playerNames
   // is already kept live-synced (subscribeToLeague started at boot), so no
@@ -96,21 +103,30 @@ $('name-save').addEventListener('click', async () => {
         playerNames[myId] = name;
         showToast('Welcome back, ' + name);
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      // Declined — fall through and register a separate identity under
-      // this device's own uid, same as any other new name.
+      // Declined: names are unique per league, so pick another one.
+      showToast('That name is taken, pick another');
+      $('name-save').disabled = false;
+      return;
     }
 
-    await playersRef.doc(myId).set({
+    // Player doc and its names/ index entry go in one batch: the rules
+    // only accept a name whose index entry points at this player.
+    const batch = db.batch();
+    batch.set(playersRef.doc(myId), {
       name,
       joinedAt: firebase.firestore.FieldValue.serverTimestamp(),
       linkedUids: [myId]
     });
+    batch.set(namesRef.doc(nameKey(name)), { uid: myId });
+    await batch.commit();
     myName = name;
     playerNames[myId] = name;
     showToast('Welcome, ' + name);
     render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) {
     console.error(e);
     showToast('Could not save your name');
@@ -148,64 +164,23 @@ $('rename-league-btn').addEventListener('click', () => {
 $('whoami-btn').addEventListener('click', () => {
   const next = prompt('Change your display name:', myName || '');
   if (next && next.trim() && next.trim() !== myName) {
-    const name = next.trim().slice(0, 30);
-    playersRef.doc(myId).set({ name, joinedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
+    const name = next.trim().slice(0, 30).trim();
+    const takenBy = Object.keys(playerNames).find(
+      uid => uid !== myId && playerNames[uid].trim().toLowerCase() === name.toLowerCase()
+    );
+    if (takenBy) { showToast('That name is taken'); return; }
+    const batch = db.batch();
+    batch.set(playersRef.doc(myId), { name, joinedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    batch.set(namesRef.doc(nameKey(name)), { uid: myId });
+    // Free the old name, unless it differs only in case (same index entry).
+    if (myName && nameKey(myName) !== nameKey(name)) batch.delete(namesRef.doc(nameKey(myName)));
+    batch.commit()
       .then(() => { myName = name; playerNames[myId] = name; $('whoami-btn').textContent = name; render(); })
       .catch(() => showToast('Could not update name'));
   }
 });
 
-/* ---------------- Parsing fermi.gg share text ---------------- */
-
-function parseFermiText(text) {
-  // Preferred path: fermi.gg's own share format labels each score's line
-  // "01", "02", "03" — e.g. "01  5.09×". This is unambiguous, so try it
-  // before falling back to guesswork.
-  const labeled = [];
-  // (?!\.?\d) stops the "0?[1-3]" label from matching the leading digit of
-  // an unrelated decimal number (e.g. the "1" in a "1.84x" summary line).
-  const lineRe = /^\s*0?[1-3](?!\.?\d)\D{0,4}?(\d+\.?\d*)\s*[\u00d7x]/gim;
-  let lm;
-  while ((lm = lineRe.exec(text)) !== null) {
-    const v = parseFloat(lm[1]);
-    if (v >= 1 && v < 100000) labeled.push(v);
-  }
-  if (labeled.length === 3) return { q1: labeled[0], q2: labeled[1], q3: labeled[2] };
-
-  // Fallback for anything pasted in a different shape: collect every
-  // multiplier-looking number, then try to spot which one is a summary
-  // (the average of the other three) so we can discard it.
-  // [ \t] (not \s) keeps these from crossing a line break and picking up
-  // the next line's question-number label as if it were a score.
-  const mult = [];
-  let m, p1 = /(\d+\.?\d*)[ \t]*[\u00d7x]/gi;
-  while ((m = p1.exec(text)) !== null) { const v = parseFloat(m[1]); if (v >= 1 && v < 100000) mult.push(v); }
-  let p2 = /[\u00d7x][ \t]*(\d+\.?\d*)/gi;
-  while ((m = p2.exec(text)) !== null) { const v = parseFloat(m[1]); if (v >= 1 && v < 100000) mult.push(v); }
-
-  const uniq = [], seen = new Set();
-  for (const v of mult) { const k = v.toFixed(4); if (!seen.has(k)) { seen.add(k); uniq.push(v); } }
-
-  if (uniq.length >= 4) {
-    // Relative tolerance — fermi.gg rounds displayed values, so absolute
-    // tolerance breaks down once numbers get into the hundreds.
-    for (let i = 0; i < uniq.length; i++) {
-      const c = uniq[i], rest = uniq.filter((_, j) => j !== i);
-      for (let a = 0; a < rest.length - 2; a++)
-        for (let b = a + 1; b < rest.length - 1; b++)
-          for (let cc = b + 1; cc < rest.length; cc++) {
-            const avg = (rest[a] + rest[b] + rest[cc]) / 3;
-            const tolerance = Math.max(0.06, avg * 0.02);
-            if (Math.abs(avg - c) < tolerance) return { q1: rest[a], q2: rest[b], q3: rest[cc] };
-          }
-    }
-    // No summary identified — assume the per-question scores come first
-    // and whatever trails them is the summary (matches fermi.gg's layout).
-    return { q1: uniq[0], q2: uniq[1], q3: uniq[2] };
-  }
-  if (uniq.length === 3) return { q1: uniq[0], q2: uniq[1], q3: uniq[2] };
-  return null;
-}
+/* Parsing fermi.gg share text lives in parse.js (loaded before this file). */
 
 $('paste-input').addEventListener('input', () => {
   const text = $('paste-input').value.trim();
@@ -491,12 +466,30 @@ window._deleteScore = async function (btn, docId) {
 
 /* ---------------- Data subscriptions ---------------- */
 
+// Players who registered before the names/ index existed have no entry
+// yet. Any client may add one that matches a player's current name (the
+// rules check that), which locks that name to them. Each key is tried
+// once per page load; failures (e.g. a pre-existing duplicate name that
+// someone else already holds) are ignored.
+function backfillNameIndex() {
+  if (!nameIndex) return;
+  Object.keys(playerNames).forEach(uid => {
+    const name = playerNames[uid];
+    if (!playerDocHasName[uid]) return;
+    const key = nameKey(name);
+    if (key in nameIndex || nameBackfillTried.has(key)) return;
+    nameBackfillTried.add(key);
+    namesRef.doc(key).set({ uid }).catch(() => {});
+  });
+}
+
 function subscribeToLeague() {
   playersUnsub = playersRef.onSnapshot(snap => {
     snap.docChanges().forEach(change => {
       if (change.type === 'removed') return;
       const data = change.doc.data();
       playerNames[change.doc.id] = data.name || 'Player';
+      playerDocHasName[change.doc.id] = !!data.name;
       if (change.doc.id === myId) {
         myName = data.name;
         // Older player docs (created before merging existed) have no
@@ -507,8 +500,15 @@ function subscribeToLeague() {
         }
       }
     });
+    backfillNameIndex();
     render();
   }, e => console.error('players subscribe error', e));
+
+  namesUnsub = namesRef.onSnapshot(snap => {
+    nameIndex = {};
+    snap.docs.forEach(d => { nameIndex[d.id] = d.data().uid; });
+    backfillNameIndex();
+  }, e => console.error('names subscribe error', e));
 
   scoresUnsub = scoresRef.onSnapshot(snap => {
     allScores = snap.docs.map(d => {
@@ -577,6 +577,7 @@ if (switcherEl) {
     const cols = collectionsFor(active);
     playersRef = cols.players;
     scoresRef = cols.scores;
+    namesRef = cols.names;
     isAdmin = (await adminsFor(active)).includes(myAuthUid);
     $('rename-league-btn').hidden = !isAdmin;
 
