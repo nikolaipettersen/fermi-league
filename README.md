@@ -17,7 +17,7 @@ Anyone with a join code can get in. Typing a code nobody has used yet offers to 
 | `index.html`, `gate.js` | Join-code gate. Signs in anonymously, checks the code, then sends you to the board. |
 | `board.html`, `app.js` | The leaderboard: score entry, daily/weekly/all-time tables, admin tools. |
 | `parse.js` | Parses fermi.gg share text and computes the capped geometric mean. |
-| `tests/` | Node tests for `parse.js`; sample pastes live in `tests/pastes.js`. |
+| `tests/` | Node tests for `parse.js` (sample pastes in `tests/pastes.js`); Firestore rules tests in `tests/rules/`. |
 | `shared.js` | Firebase setup and league helpers shared by both pages. |
 | `firebase-config.js` | The Firebase web app config for the `fermi-league` project. |
 | `style.css` | All styling. |
@@ -54,6 +54,16 @@ node --test
 ```
 
 To cover a new paste, add it to `tests/pastes.js`.
+
+The Firestore security rules have their own tests in `tests/rules/`, which run against the local Firestore emulator. They need Java 11 or newer and an npm install:
+
+```sh
+cd tests/rules
+npm ci
+npm test
+```
+
+Both suites run automatically on GitHub (`.github/workflows/tests.yml`) on every push and pull request.
 
 ## Firebase configuration
 
